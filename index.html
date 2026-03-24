@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Miracle EQ Tool Monitor</title>
+    <script src="https://cdn.jsdelivr.net"></script>
+    <style>
+        body { font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background: #f8f9fa; margin: 0; padding: 15px; display: flex; flex-direction: column; align-items: center; min-height: 100vh; }
+        #app { width: 100%; max-width: 500px; background: white; padding: 25px; border-radius: 20px; box-shadow: 0 10px 30px rgba(0,0,0,0.1); box-sizing: border-box; flex-grow: 0; }
+        .header-meta { display: flex; justify-content: space-between; font-size: 12px; color: #999; margin-bottom: 15px; }
+        
+        .brand-title { text-align: center; font-size: 18px; font-weight: 600; color: #444; letter-spacing: 1px; margin-bottom: 5px; }
+        .val-box { text-align: center; font-size: 48px; font-weight: 800; color: #007bff; margin-bottom: 15px; line-height: 1; }
+        .val-box span.unit { font-size: 20px; color: #888; font-weight: 400; margin-left: 5px; }
+
+        .chart-frame { 
+            position: relative; 
+            width: 100%; 
+            height: 280px; 
+            background-color: #ffffff;
+            background-image: 
+                linear-gradient(#f0f0f0 1px, transparent 1px),
+                linear-gradient(90deg, #f0f0f0 1px, transparent 1px);
+            background-size: 25px 25px;
+            border: 1.5px solid #eaeaea;
+            border-radius: 12px;
+            overflow: hidden;
+        }
+        
+        .zero-indicator {
+            position: absolute;
+            top: 75%; 
+            left: 0;
+            width: 100%;
+            height: 2px;
+            background: rgba(255, 75, 43, 0.7);
+            z-index: 5;
+        }
+
+        canvas { width: 100% !important; height: 100% !important; z-index: 10; position: relative; }
+        .btn-group { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 25px; }
+        button { padding: 16px; font-size: 15px; font-weight: bold; border-radius: 12px; border: none; cursor: pointer; transition: 0.2s; }
+        .btn-main { background: #007bff; color: white; grid-column: span 2; box-shadow: 0 4px 12px rgba(0,123,255,0.2); }
+        .btn-sub { background: #f1f3f5; color: #495057; }
+        button:active { transform: scale(0.98); }
+
+        /* 하단 푸터 스타일 */
+        .footer { margin-top: 30px; text-align: center; padding-bottom: 20px; }
+        .footer a { font-size: 14px; color: #666; text-decoration: none; font-weight: 500; transition: color 0.2s; }
+        .footer a:hover { color: #007bff; text-decoration: underline; }
+    </style>
+</head>
+<body>
+    <div id="app">
+        <div class="header-meta"><span id="date-display"></span><span id="time-display"></span></div>
+        <div class="brand-title">Miracle EQ Tool Rev</div>
+        <div class="val-box"><span id="p-val">0.0</span><span class="unit">hPa</span></div>
+
+        <div class="chart-frame">
+            <div class="zero-indicator"></div>
+            <canvas id="eqCanvas"></canvas>
+        </div>
+
+        <div class="btn-group">
+            <button class="btn-main" onclick="startSerial()">기기 연결 및 측정 시작</button>
+            <button class="btn-sub" onclick="exportImg()">이미지 스크린샷</button>
+            <button class="btn-sub" onclick="exportCSV()">데이터 로그(CSV)</button>
+        </div>
+    </div>
+
+    <!-- 하단 문구 및 링크 -->
+    <div class="footer">
+        <a href="https://cafe.naver.com/miraclefd" target="_blank">
+            프리다이빙 재능기부 프로젝트 미라클
+        </a>
+    </div>
+
+    <script>
+        setInterval(() => {
+            const now = new Date();
+            document.getElementById('date-display').innerText = now.toLocaleDateString();
+            document.getElementById('time-display').innerText = now.toLocaleTimeString();
+        }, 1000);
+
+        const ctx = document.getElementById('eqCanvas').getContext('2d');
+        let points = Array(60).fill(0);
+
+        const eqChart = new Chart(ctx, {
+            type: 'line',
+            data: {
+                labels: Array(60).fill(''),
+                datasets: [{
+                    data: points,
+                    borderColor: '#007bff',
+                    borderWidth: 3,
+                    pointRadius: 0,
+                    fill: true,
+                    backgroundColor: 'rgba(0, 123, 255, 0.05)',
+                    tension: 0.3
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                scales: {
+                    y: { min: -50, max: 150, grid: { display: false }, ticks: { color: '#bbb', stepSize: 50 } },
+                    x: { display: false }
+                },
+                plugins: { legend: { display: false } }
+            }
+        });
+
+        async function startSerial() {
+            try {
+                const port = await navigator.serial.requestPort();
+                await port.open({ baudRate: 115200 });
+                const reader = port.readable.pipeTo(new TextDecoderStream()).readable.getReader();
+                while (true) {
+                    const { value, done } = await reader.read();
+                    const num = parseFloat(value?.trim());
+                    if (!isNaN(num)) {
+                        document.getElementById('p-val').innerText = num.toFixed(1);
+                        eqChart.data.datasets.data.push(num);
+                        eqChart.data.datasets.data.shift();
+                        eqChart.update('none');
+                    }
+                }
+            } catch (e) { console.log("Connection waiting..."); }
+        }
+
+        function exportImg() {
+            const a = document.createElement('a');
+            a.href = document.getElementById('eqCanvas').toDataURL();
+            a.download = `Miracle_EQ_${Date.now()}.png`; a.click();
+        }
+
+        function exportCSV() {
+            const csv = "Pressure(hPa)\n" + eqChart.data.datasets.data.join("\n");
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(new Blob([csv], {type:'text/csv'}));
+            a.download = 'miracle_eq_data.csv'; a.click();
+        }
+    </script>
+</body>
+</html>
